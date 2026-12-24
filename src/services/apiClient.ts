@@ -105,7 +105,7 @@ export const localApi = {
     });
     return data.summary;
   },
-  async exportIcs(events: CalendarEvent[], calendarName = 'ХроноПлан'): Promise<string> {
+  async exportIcs(events: CalendarEvent[], calendarName = 'Планировщик расписания'): Promise<string> {
     const res = await fetch('/api/ics/export', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

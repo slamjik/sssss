@@ -48,7 +48,7 @@ export function useCalendarData() {
 
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     if (typeof window === 'undefined') return 'light';
-    const saved = window.localStorage.getItem('chronoplan-theme');
+    const saved = window.localStorage.getItem('calendar-theme');
     return saved === 'dark' ? 'dark' : 'light';
   });
 
@@ -59,7 +59,7 @@ export function useCalendarData() {
     } else {
       root.classList.remove('dark');
     }
-    window.localStorage.setItem('chronoplan-theme', theme);
+    window.localStorage.setItem('calendar-theme', theme);
   }, [theme]);
 
   const toggleTheme = useCallback(() => {

@@ -1,13 +1,19 @@
 import 'dotenv/config';
-import express from 'express';
+import express, { type Response } from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { computeWorkloadSummary } from './src/domain/conflicts';
 import { exportEventsToIcs, parseIcsToEventDrafts } from './src/domain/ics';
-import { buildEventReminders } from './src/domain/recurrence';
-import { CATEGORY_COLORS, SCHEMA_LIMITS, type CalendarEvent, type Category, type Reminder } from './src/domain/types';
-import { FileCalendarStore } from './server/store';
+import {
+  CATEGORY_COLORS,
+  SCHEMA_LIMITS,
+  type CalendarEvent,
+  type Category,
+  type EventStatus,
+  type ReminderStatus,
+} from './src/domain/types';
+import { SqliteCalendarStore, StoreError } from './server/database';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -52,7 +58,31 @@ const eventCreateSchema = eventBaseSchema.refine(
   { message: 'Время окончания не может быть раньше начала', path: ['endIso'] },
 );
 
-const eventUpdateSchema = eventBaseSchema.partial();
+const eventUpdateSchema = z.object({
+  title: z.string().trim().min(1).max(SCHEMA_LIMITS.TITLE_MAX).optional(),
+  description: z.string().max(SCHEMA_LIMITS.DESCRIPTION_MAX).optional(),
+  location: z.string().max(SCHEMA_LIMITS.LOCATION_MAX).optional(),
+  categoryId: z.string().min(1).max(SCHEMA_LIMITS.ID_MAX).regex(SCHEMA_LIMITS.ID_PATTERN).optional(),
+  startIso: z.string().min(10).max(SCHEMA_LIMITS.ISO_MAX).optional(),
+  endIso: z.string().min(10).max(SCHEMA_LIMITS.ISO_MAX).optional(),
+  allDay: z.boolean().optional(),
+  priority: z.enum(['low', 'medium', 'high']).optional(),
+  recurrenceFreq: z.enum(['none', 'daily', 'weekly', 'monthly', 'yearly']).optional(),
+  recurrenceInterval: z.number().int().min(1).max(365).optional(),
+  recurrenceUntil: z.string().max(SCHEMA_LIMITS.ISO_MAX).optional(),
+  reminderMinutes: z
+    .array(z.number().int().min(0).max(SCHEMA_LIMITS.REMINDER_OFFSET_MAX_MINUTES))
+    .max(SCHEMA_LIMITS.REMINDER_OFFSETS_MAX)
+    .optional(),
+  status: z.enum(['scheduled', 'completed', 'cancelled']).optional(),
+});
+
+const eventQuerySchema = z.object({
+  categoryId: z.string().min(1).max(SCHEMA_LIMITS.ID_MAX).regex(SCHEMA_LIMITS.ID_PATTERN).optional(),
+  status: z.enum(['scheduled', 'completed', 'cancelled']).optional(),
+  from: z.string().min(10).max(SCHEMA_LIMITS.ISO_MAX).optional(),
+  to: z.string().min(10).max(SCHEMA_LIMITS.ISO_MAX).optional(),
+});
 
 const reminderCreateSchema = z.object({
   eventId: z
@@ -75,6 +105,15 @@ const reminderUpdateSchema = z.object({
   snoozedUntilIso: z.string().max(SCHEMA_LIMITS.ISO_MAX).optional(),
 });
 
+const reminderQuerySchema = z.object({
+  status: z.enum(['pending', 'snoozed', 'done', 'dismissed']).optional(),
+  eventId: z
+    .string()
+    .max(SCHEMA_LIMITS.ID_MAX)
+    .refine((v) => v === '' || SCHEMA_LIMITS.ID_PATTERN.test(v))
+    .optional(),
+});
+
 const snoozeSchema = z.object({
   minutes: z.number().int().min(1).max(10080),
 });
@@ -87,7 +126,7 @@ const analyticsRequestSchema = z.object({
 });
 
 const icsExportSchema = z.object({
-  calendarName: z.string().trim().min(1).max(80).default('ХроноПлан'),
+  calendarName: z.string().trim().min(1).max(80).default('Планировщик расписания'),
   events: z.array(z.any()).max(1000).optional(),
 });
 
@@ -97,15 +136,40 @@ const icsImportSchema = z.object({
   persist: z.boolean().default(false),
 });
 
+function handleStoreError(res: Response, err: unknown): void {
+  if (err instanceof StoreError) {
+    const status = err.code === 'NOT_FOUND' ? 404 : err.code === 'CONFLICT' ? 409 : 400;
+    res.status(status).json({ error: err.message });
+    return;
+  }
+  console.error('Database error:', err);
+  res.status(500).json({ error: 'Внутренняя ошибка базы данных' });
+}
+
 async function startServer() {
   const app = express();
-  const store = new FileCalendarStore();
+  const store = new SqliteCalendarStore();
   const PORT = Number(process.env.PORT || 3000);
 
   app.use(express.json({ limit: '512kb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', timestamp: new Date().toISOString() });
+    const stats = store.getStats();
+    res.json({
+      status: 'ok',
+      timestamp: new Date().toISOString(),
+      database: {
+        engine: stats.engine,
+        journalMode: stats.journalMode,
+        foreignKeys: stats.foreignKeys,
+        schemaVersion: stats.schemaVersion,
+        counts: stats.counts,
+      },
+    });
+  });
+
+  app.get('/api/db/stats', (_req, res) => {
+    res.json({ stats: store.getStats() });
   });
 
   app.get('/api/bootstrap', (_req, res) => {
@@ -114,7 +178,7 @@ async function startServer() {
 
   // Categories CRUD
   app.get('/api/categories', (_req, res) => {
-    res.json({ categories: store.getSnapshot().categories });
+    res.json({ categories: store.listCategories() });
   });
 
   app.post('/api/categories', (req, res) => {
@@ -123,19 +187,12 @@ async function startServer() {
       res.status(400).json({ error: 'Некорректные данные категории', details: parsed.error.flatten() });
       return;
     }
-    const nowIso = new Date().toISOString();
-    const category: Category = {
-      id: FileCalendarStore.generateId('cat'),
-      ownerId: 'local-workspace',
-      name: parsed.data.name,
-      color: parsed.data.color,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    };
-    store.update((draft) => {
-      draft.categories.push(category);
-    });
-    res.status(201).json({ category });
+    try {
+      const category = store.createCategory(parsed.data);
+      res.status(201).json({ category });
+    } catch (err) {
+      handleStoreError(res, err);
+    }
   });
 
   app.patch('/api/categories/:id', (req, res) => {
@@ -149,20 +206,12 @@ async function startServer() {
       res.status(400).json({ error: 'Некорректные поля обновления' });
       return;
     }
-    let updated: Category | null = null;
-    store.update((draft) => {
-      const target = draft.categories.find((c) => c.id === idCheck.data);
-      if (!target) return;
-      if (parsed.data.name !== undefined) target.name = parsed.data.name;
-      if (parsed.data.color !== undefined) target.color = parsed.data.color;
-      target.updatedAt = new Date().toISOString();
-      updated = { ...target };
-    });
-    if (!updated) {
-      res.status(404).json({ error: 'Категория не найдена' });
-      return;
+    try {
+      const category = store.updateCategory(idCheck.data, parsed.data);
+      res.json({ category });
+    } catch (err) {
+      handleStoreError(res, err);
     }
-    res.json({ category: updated });
   });
 
   app.delete('/api/categories/:id', (req, res) => {
@@ -171,36 +220,32 @@ async function startServer() {
       res.status(400).json({ error: 'Некорректный идентификатор' });
       return;
     }
-    const snapshot = store.getSnapshot();
-    if (snapshot.categories.length <= 1) {
-      res.status(400).json({ error: 'Нельзя удалить последнюю категорию' });
-      return;
+    try {
+      const result = store.deleteCategory(idCheck.data);
+      res.json(result);
+    } catch (err) {
+      handleStoreError(res, err);
     }
-    const fallbackCategory = snapshot.categories.find((c) => c.id !== idCheck.data);
-    let removed = false;
-    store.update((draft) => {
-      const idx = draft.categories.findIndex((c) => c.id === idCheck.data);
-      if (idx === -1) return;
-      draft.categories.splice(idx, 1);
-      removed = true;
-      if (fallbackCategory) {
-        for (const ev of draft.events) {
-          if (ev.categoryId === idCheck.data) {
-            ev.categoryId = fallbackCategory.id;
-          }
-        }
-      }
-    });
-    if (!removed) {
-      res.status(404).json({ error: 'Категория не найдена' });
-      return;
-    }
-    res.json({ deletedId: idCheck.data });
   });
 
   // Events CRUD
-  app.get('/api/events', (_req, res) => {
-    res.json({ events: store.getSnapshot().events });
+  app.get('/api/events', (req, res) => {
+    const parsed = eventQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Некорректные параметры фильтра событий' });
+      return;
+    }
+    try {
+      const events = store.listEvents({
+        categoryId: parsed.data.categoryId,
+        status: parsed.data.status as EventStatus | undefined,
+        fromIso: parsed.data.from,
+        toIso: parsed.data.to,
+      });
+      res.json({ events });
+    } catch (err) {
+      handleStoreError(res, err);
+    }
   });
 
   app.post('/api/events', (req, res) => {
@@ -209,26 +254,12 @@ async function startServer() {
       res.status(400).json({ error: 'Ошибка валидации события', details: parsed.error.flatten() });
       return;
     }
-    const nowIso = new Date().toISOString();
-    const event: CalendarEvent = {
-      id: FileCalendarStore.generateId('evt'),
-      ownerId: 'local-workspace',
-      ...parsed.data,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    };
-
-    const generatedReminders: Reminder[] = buildEventReminders(event, nowIso).map((r) => ({
-      ...r,
-      id: FileCalendarStore.generateId('rem'),
-    }));
-
-    store.update((draft) => {
-      draft.events.push(event);
-      draft.reminders.push(...generatedReminders);
-    });
-
-    res.status(201).json({ event, reminders: generatedReminders });
+    try {
+      const result = store.createEvent(parsed.data);
+      res.status(201).json(result);
+    } catch (err) {
+      handleStoreError(res, err);
+    }
   });
 
   app.patch('/api/events/:id', (req, res) => {
@@ -242,58 +273,12 @@ async function startServer() {
       res.status(400).json({ error: 'Некорректные данные обновления', details: parsed.error.flatten() });
       return;
     }
-
-    let updatedEvent: CalendarEvent | null = null;
-    let errorMsg: string | null = null;
-
-    store.update((draft) => {
-      const target = draft.events.find((e) => e.id === idCheck.data);
-      if (!target) return;
-      if (target.status === 'cancelled') {
-        errorMsg = 'Отменённое событие нельзя редактировать';
-        return;
-      }
-
-      const nextStart = parsed.data.startIso ?? target.startIso;
-      const nextEnd = parsed.data.endIso ?? target.endIso;
-      if (new Date(nextEnd).getTime() < new Date(nextStart).getTime()) {
-        errorMsg = 'Время окончания не может быть раньше начала';
-        return;
-      }
-
-      const nowIso = new Date().toISOString();
-      Object.assign(target, parsed.data, { updatedAt: nowIso });
-      updatedEvent = { ...target };
-
-      // Sync linked pending reminders if schedule or offsets changed
-      if (
-        parsed.data.startIso !== undefined ||
-        parsed.data.reminderMinutes !== undefined ||
-        parsed.data.title !== undefined ||
-        parsed.data.status !== undefined
-      ) {
-        draft.reminders = draft.reminders.filter(
-          (r) => !(r.eventId === target.id && (r.status === 'pending' || r.status === 'snoozed')),
-        );
-        if (target.status === 'scheduled') {
-          const fresh = buildEventReminders(target, nowIso).map((r) => ({
-            ...r,
-            id: FileCalendarStore.generateId('rem'),
-          }));
-          draft.reminders.push(...fresh);
-        }
-      }
-    });
-
-    if (errorMsg) {
-      res.status(400).json({ error: errorMsg });
-      return;
+    try {
+      const result = store.updateEvent(idCheck.data, parsed.data);
+      res.json(result);
+    } catch (err) {
+      handleStoreError(res, err);
     }
-    if (!updatedEvent) {
-      res.status(404).json({ error: 'Событие не найдено' });
-      return;
-    }
-    res.json({ event: updatedEvent, reminders: store.getSnapshot().reminders });
   });
 
   app.delete('/api/events/:id', (req, res) => {
@@ -302,24 +287,30 @@ async function startServer() {
       res.status(400).json({ error: 'Некорректный идентификатор события' });
       return;
     }
-    let deleted = false;
-    store.update((draft) => {
-      const idx = draft.events.findIndex((e) => e.id === idCheck.data);
-      if (idx === -1) return;
-      draft.events.splice(idx, 1);
-      draft.reminders = draft.reminders.filter((r) => r.eventId !== idCheck.data);
-      deleted = true;
-    });
-    if (!deleted) {
-      res.status(404).json({ error: 'Событие не найдено' });
-      return;
+    try {
+      const result = store.deleteEvent(idCheck.data);
+      res.json(result);
+    } catch (err) {
+      handleStoreError(res, err);
     }
-    res.json({ deletedId: idCheck.data });
   });
 
   // Reminders CRUD & Snooze
-  app.get('/api/reminders', (_req, res) => {
-    res.json({ reminders: store.getSnapshot().reminders });
+  app.get('/api/reminders', (req, res) => {
+    const parsed = reminderQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Некорректные параметры фильтра напоминаний' });
+      return;
+    }
+    try {
+      const reminders = store.listReminders({
+        status: parsed.data.status as ReminderStatus | undefined,
+        eventId: parsed.data.eventId,
+      });
+      res.json({ reminders });
+    } catch (err) {
+      handleStoreError(res, err);
+    }
   });
 
   app.post('/api/reminders', (req, res) => {
@@ -328,24 +319,12 @@ async function startServer() {
       res.status(400).json({ error: 'Ошибка валидации напоминания', details: parsed.error.flatten() });
       return;
     }
-    const nowIso = new Date().toISOString();
-    const reminder: Reminder = {
-      id: FileCalendarStore.generateId('rem'),
-      ownerId: 'local-workspace',
-      eventId: parsed.data.eventId,
-      title: parsed.data.title,
-      notes: parsed.data.notes,
-      triggerIso: parsed.data.triggerIso,
-      priority: parsed.data.priority,
-      status: 'pending',
-      snoozedUntilIso: '',
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    };
-    store.update((draft) => {
-      draft.reminders.push(reminder);
-    });
-    res.status(201).json({ reminder });
+    try {
+      const reminder = store.createReminder(parsed.data);
+      res.status(201).json({ reminder });
+    } catch (err) {
+      handleStoreError(res, err);
+    }
   });
 
   app.patch('/api/reminders/:id', (req, res) => {
@@ -359,27 +338,12 @@ async function startServer() {
       res.status(400).json({ error: 'Некорректные поля напоминания' });
       return;
     }
-    let updated: Reminder | null = null;
-    let err: string | null = null;
-    store.update((draft) => {
-      const target = draft.reminders.find((r) => r.id === idCheck.data);
-      if (!target) return;
-      if (target.status === 'dismissed' || target.status === 'done') {
-        err = 'Завершённое напоминание нельзя изменить';
-        return;
-      }
-      Object.assign(target, parsed.data, { updatedAt: new Date().toISOString() });
-      updated = { ...target };
-    });
-    if (err) {
-      res.status(400).json({ error: err });
-      return;
+    try {
+      const reminder = store.updateReminder(idCheck.data, parsed.data);
+      res.json({ reminder });
+    } catch (err) {
+      handleStoreError(res, err);
     }
-    if (!updated) {
-      res.status(404).json({ error: 'Напоминание не найдено' });
-      return;
-    }
-    res.json({ reminder: updated });
   });
 
   app.post('/api/reminders/:id/snooze', (req, res) => {
@@ -393,23 +357,12 @@ async function startServer() {
       res.status(400).json({ error: 'Укажите корректное время откладывания' });
       return;
     }
-    let updated: Reminder | null = null;
-    store.update((draft) => {
-      const target = draft.reminders.find((r) => r.id === idCheck.data);
-      if (!target || target.status === 'done' || target.status === 'dismissed') return;
-      const baseMs = Math.max(Date.now(), new Date(target.triggerIso).getTime());
-      const nextIso = new Date(baseMs + parsed.data.minutes * 60_000).toISOString();
-      target.status = 'snoozed';
-      target.triggerIso = nextIso;
-      target.snoozedUntilIso = nextIso;
-      target.updatedAt = new Date().toISOString();
-      updated = { ...target };
-    });
-    if (!updated) {
-      res.status(404).json({ error: 'Активное напоминание не найдено' });
-      return;
+    try {
+      const reminder = store.snoozeReminder(idCheck.data, parsed.data.minutes);
+      res.json({ reminder });
+    } catch (err) {
+      handleStoreError(res, err);
     }
-    res.json({ reminder: updated });
   });
 
   app.delete('/api/reminders/:id', (req, res) => {
@@ -418,18 +371,12 @@ async function startServer() {
       res.status(400).json({ error: 'Некорректный идентификатор напоминания' });
       return;
     }
-    let deleted = false;
-    store.update((draft) => {
-      const idx = draft.reminders.findIndex((r) => r.id === idCheck.data);
-      if (idx === -1) return;
-      draft.reminders.splice(idx, 1);
-      deleted = true;
-    });
-    if (!deleted) {
-      res.status(404).json({ error: 'Напоминание не найдено' });
-      return;
+    try {
+      const result = store.deleteReminder(idCheck.data);
+      res.json(result);
+    } catch (err) {
+      handleStoreError(res, err);
     }
-    res.json({ deletedId: idCheck.data });
   });
 
   // Workload analytics & schedule conflict detection API
@@ -462,10 +409,10 @@ async function startServer() {
       return;
     }
     const eventsToExport =
-      (parsed.data.events as CalendarEvent[] | undefined) ?? store.getSnapshot().events;
+      (parsed.data.events as CalendarEvent[] | undefined) ?? store.listEvents();
     const ics = exportEventsToIcs(eventsToExport, parsed.data.calendarName);
     res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="chronoplan-calendar.ics"');
+    res.setHeader('Content-Disposition', 'attachment; filename="calendar-export.ics"');
     res.send(ics);
   });
 
@@ -487,36 +434,16 @@ async function startServer() {
       return;
     }
 
-    const nowIso = new Date().toISOString();
-    const createdEvents: CalendarEvent[] = [];
-    const createdReminders: Reminder[] = [];
-
-    store.update((draft) => {
-      for (const item of drafts.slice(0, 100)) {
-        const ev: CalendarEvent = {
-          id: FileCalendarStore.generateId('evt'),
-          ownerId: 'local-workspace',
-          ...item,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        };
-        draft.events.push(ev);
-        createdEvents.push(ev);
-
-        const rems = buildEventReminders(ev, nowIso).map((r) => ({
-          ...r,
-          id: FileCalendarStore.generateId('rem'),
-        }));
-        draft.reminders.push(...rems);
-        createdReminders.push(...rems);
-      }
-    });
-
-    res.status(201).json({
-      events: createdEvents,
-      reminders: createdReminders,
-      count: createdEvents.length,
-    });
+    try {
+      const { events, reminders } = store.importEventsBatch(drafts);
+      res.status(201).json({
+        events,
+        reminders,
+        count: events.length,
+      });
+    } catch (err) {
+      handleStoreError(res, err);
+    }
   });
 
   // Mount Vite middleware in development, static dist in production
@@ -535,12 +462,24 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`ChronoPlan server running on http://0.0.0.0:${PORT}`);
+  const server = app.listen(PORT, '0.0.0.0', () => {
+    const stats = store.getStats();
+    console.log(
+      `Schedule planner server running on http://0.0.0.0:${PORT} (SQLite: ${stats.dbPath}, journal=${stats.journalMode}, schema=v${stats.schemaVersion})`,
+    );
   });
+
+  const shutdown = () => {
+    server.close(() => {
+      store.close();
+      process.exit(0);
+    });
+  };
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
 }
 
 startServer().catch((err) => {
-  console.error('Failed to start ChronoPlan server:', err);
+  console.error('Failed to start schedule planner server:', err);
   process.exit(1);
 });

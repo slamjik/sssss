@@ -139,7 +139,7 @@ test('ICS exporter and parser perform lossless round-trip including RRULE and VA
     reminderMinutes: [15, 60],
   });
 
-  const ics = exportEventsToIcs([original], 'ХроноПлан');
+  const ics = exportEventsToIcs([original], 'Планировщик расписания');
   assert.match(ics, /BEGIN:VCALENDAR/);
   assert.match(ics, /RRULE:FREQ=WEEKLY;INTERVAL=2;UNTIL=20270201T235959Z/);
   assert.match(ics, /TRIGGER:-PT15M/);

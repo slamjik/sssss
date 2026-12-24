@@ -1,6 +1,3 @@
-import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import type { CalendarEvent, Category, Reminder } from '../src/domain/types';
 
 export interface CalendarStoreData {
@@ -8,9 +5,6 @@ export interface CalendarStoreData {
   events: CalendarEvent[];
   reminders: Reminder[];
 }
-
-const DATA_DIR = path.resolve(process.cwd(), 'data');
-const STORE_PATH = path.resolve(DATA_DIR, 'calendar-store.json');
 
 function makeRelativeIso(dayOffset: number, hour: number, minute: number): string {
   const now = new Date();
@@ -26,9 +20,8 @@ function makeRelativeIso(dayOffset: number, hour: number, minute: number): strin
   return d.toISOString();
 }
 
-function createSeedData(): CalendarStoreData {
+export function createSeedData(ownerId = 'local-workspace'): CalendarStoreData {
   const nowIso = new Date().toISOString();
-  const ownerId = 'local-workspace';
 
   const categories: Category[] = [
     {
@@ -219,7 +212,7 @@ function createSeedData(): CalendarStoreData {
       ownerId,
       eventId: 'evt-seed-1',
       title: 'Подготовить распечатку архитектуры к консультации',
-      notes: 'Взять ноутбук и диаграмму сущностей Firestore',
+      notes: 'Взять ноутбук и ER-диаграмму SQLite',
       triggerIso: soonTrigger,
       priority: 'high',
       status: 'pending',
@@ -269,70 +262,4 @@ function createSeedData(): CalendarStoreData {
   ];
 
   return { categories, events, reminders };
-}
-
-export class FileCalendarStore {
-  private data: CalendarStoreData;
-
-  constructor() {
-    this.data = this.loadOrSeed();
-  }
-
-  private loadOrSeed(): CalendarStoreData {
-    try {
-      if (!fs.existsSync(DATA_DIR)) {
-        fs.mkdirSync(DATA_DIR, { recursive: true });
-      }
-      if (fs.existsSync(STORE_PATH)) {
-        const raw = fs.readFileSync(STORE_PATH, 'utf8');
-        const parsed = JSON.parse(raw) as Partial<CalendarStoreData>;
-        if (
-          Array.isArray(parsed.categories) &&
-          Array.isArray(parsed.events) &&
-          Array.isArray(parsed.reminders)
-        ) {
-          return {
-            categories: parsed.categories,
-            events: parsed.events,
-            reminders: parsed.reminders,
-          };
-        }
-      }
-    } catch {
-      // Fall through to clean seed
-    }
-    const seed = createSeedData();
-    this.persist(seed);
-    return seed;
-  }
-
-  private persist(next: CalendarStoreData): void {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    const tmpPath = path.resolve(DATA_DIR, `calendar-store.${crypto.randomUUID()}.tmp`);
-    if (!tmpPath.startsWith(DATA_DIR + path.sep)) {
-      throw new Error('Invalid store path');
-    }
-    fs.writeFileSync(tmpPath, JSON.stringify(next, null, 2), 'utf8');
-    fs.renameSync(tmpPath, STORE_PATH);
-  }
-
-  getSnapshot(): CalendarStoreData {
-    return {
-      categories: [...this.data.categories],
-      events: [...this.data.events],
-      reminders: [...this.data.reminders],
-    };
-  }
-
-  update(mutator: (draft: CalendarStoreData) => void): CalendarStoreData {
-    mutator(this.data);
-    this.persist(this.data);
-    return this.getSnapshot();
-  }
-
-  static generateId(prefix: string): string {
-    return `${prefix}-${crypto.randomBytes(6).toString('hex')}`;
-  }
 }

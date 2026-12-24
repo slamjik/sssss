@@ -1,4 +1,4 @@
-# Security Specification — ХроноПлан (Firestore Security Rules)
+# Security Specification — Информационная система планирования расписания (Firestore Security Rules)
 
 ## 1. Data Invariants
 1. **Strict Ownership & PII Isolation**: Every user document (`/users/{userId}`) contains PII (`email`) and is strictly readable and writable only by the verified authenticated owner (`request.auth.uid == userId && request.auth.token.email_verified == true`).

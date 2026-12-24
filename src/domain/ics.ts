@@ -37,11 +37,11 @@ function formatIcsDateOnly(iso: string): string {
   return `${y}${m}${day}`;
 }
 
-export function exportEventsToIcs(events: CalendarEvent[], calendarName = 'ХроноПлан'): string {
+export function exportEventsToIcs(events: CalendarEvent[], calendarName = 'Планировщик расписания'): string {
   const lines: string[] = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//ChronoPlan//Coursework Calendar 1.0//RU',
+    'PRODID:-//SchedulePlanner//Coursework Calendar 1.0//RU',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     `X-WR-CALNAME:${escapeIcsText(calendarName)}`,
@@ -51,7 +51,7 @@ export function exportEventsToIcs(events: CalendarEvent[], calendarName = 'Хр�
 
   for (const ev of events) {
     lines.push('BEGIN:VEVENT');
-    lines.push(`UID:${ev.id}@chronoplan.local`);
+    lines.push(`UID:${ev.id}@calendar.local`);
     lines.push(`DTSTAMP:${stamp}`);
     if (ev.allDay) {
       lines.push(`DTSTART;VALUE=DATE:${formatIcsDateOnly(ev.startIso)}`);

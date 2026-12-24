@@ -111,7 +111,7 @@ export function Sidebar({
           }}
           className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0"
         >
-          ХроноПлан
+          Календарь событий
         </a>
         <div className="flex items-center gap-1">
           <button
@@ -311,7 +311,7 @@ export function Sidebar({
           <span className="truncate">
             {storageMode === 'cloud'
               ? `Облако · ${user?.email || 'Firebase'}`
-              : 'Серверная БД · Локальный режим'}
+              : 'SQLite · Локальный режим'}
           </span>
         </div>
 

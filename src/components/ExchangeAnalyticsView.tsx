@@ -24,7 +24,7 @@ interface ExchangeAnalyticsViewProps {
 
 const SAMPLE_ICS = `BEGIN:VCALENDAR
 VERSION:2.0
-PRODID:-//ChronoPlan//Sample//RU
+PRODID:-//SchedulePlanner//Sample//RU
 BEGIN:VEVENT
 SUMMARY:Предзащита курсовой работы
 DESCRIPTION:Демонстрация работающего бэкенда, фронтенда и тестов
@@ -88,12 +88,12 @@ export function ExchangeAnalyticsView({
   const handleExport = async () => {
     setExporting(true);
     try {
-      const ics = await localApi.exportIcs(events, 'ХроноПлан');
+      const ics = await localApi.exportIcs(events, 'Планировщик расписания');
       const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'chronoplan-calendar.ics';
+      a.download = 'calendar-export.ics';
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -307,7 +307,7 @@ export function ExchangeAnalyticsView({
               className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
             >
               <Download className="w-4 h-4" />
-              {exporting ? 'Формирование файла...' : 'Скачать chronoplan-calendar.ics'}
+              {exporting ? 'Формирование файла...' : 'Скачать calendar-export.ics'}
             </button>
           </div>
         </section>

@@ -1,5 +1,5 @@
 {
-  "name": "ХроноПлан — Календарь событий и напоминаний",
+  "name": "Планировщик расписания — Календарь событий и напоминаний",
   "description": "Полнофункциональный веб-календарь событий и напоминаний с повторяющимися расписаниями, уведомлениями, экспортом iCalendar (.ics), REST API и облачной синхронизацией Firebase Firestore.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
