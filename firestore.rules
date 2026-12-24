@@ -1,0 +1,254 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable hardened primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function parentUserExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function isValidOffset(v) {
+      return v is int && v >= 0 && v <= 43200;
+    }
+
+    function isValidReminderMinutes(arr) {
+      return arr is list
+      && arr.size() <= 5
+      && (arr.size() < 1 || isValidOffset(arr[0]))
+      && (arr.size() < 2 || isValidOffset(arr[1]))
+      && (arr.size() < 3 || isValidOffset(arr[2]))
+      && (arr.size() < 4 || isValidOffset(arr[3]))
+      && (arr.size() < 5 || isValidOffset(arr[4]));
+    }
+
+    // Entity validation blueprints (synchronized with firebase-blueprint.json)
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+        'uid', 'displayName', 'email', 'timezone', 'defaultReminderMinutes', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'displayName', 'email', 'timezone', 'defaultReminderMinutes', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.uid)
+      && data.uid == userId
+      && data.uid == request.auth.uid
+      && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+      && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+      && data.timezone is string && data.timezone.size() >= 1 && data.timezone.size() <= 64
+      && data.defaultReminderMinutes is int && data.defaultReminderMinutes >= 0 && data.defaultReminderMinutes <= 10080
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidCategory(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'color', 'createdAt', 'updatedAt'])
+      && data.keys().hasOnly(['ownerId', 'name', 'color', 'createdAt', 'updatedAt'])
+      && isValidId(data.ownerId)
+      && data.ownerId == userId
+      && data.ownerId == request.auth.uid
+      && data.name is string && data.name.size() >= 1 && data.name.size() <= 50
+      && data.color is string && data.color.size() <= 16
+      && data.color in ['cobalt', 'emerald', 'amber', 'crimson', 'violet', 'slate']
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidEvent(data, userId) {
+      return data.keys().hasAll([
+        'ownerId', 'title', 'description', 'location', 'categoryId',
+        'startIso', 'endIso', 'allDay', 'priority',
+        'recurrenceFreq', 'recurrenceInterval', 'recurrenceUntil',
+        'reminderMinutes', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'title', 'description', 'location', 'categoryId',
+        'startIso', 'endIso', 'allDay', 'priority',
+        'recurrenceFreq', 'recurrenceInterval', 'recurrenceUntil',
+        'reminderMinutes', 'status', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.ownerId == userId
+      && data.ownerId == request.auth.uid
+      && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+      && data.description is string && data.description.size() <= 2000
+      && data.location is string && data.location.size() <= 200
+      && isValidId(data.categoryId)
+      && data.startIso is string && data.startIso.size() >= 10 && data.startIso.size() <= 40
+      && data.endIso is string && data.endIso.size() >= 10 && data.endIso.size() <= 40
+      && data.allDay is bool
+      && data.priority is string && data.priority.size() <= 16
+      && data.priority in ['low', 'medium', 'high']
+      && data.recurrenceFreq is string && data.recurrenceFreq.size() <= 16
+      && data.recurrenceFreq in ['none', 'daily', 'weekly', 'monthly', 'yearly']
+      && data.recurrenceInterval is int && data.recurrenceInterval >= 1 && data.recurrenceInterval <= 365
+      && data.recurrenceUntil is string && data.recurrenceUntil.size() <= 40
+      && isValidReminderMinutes(data.reminderMinutes)
+      && data.status is string && data.status.size() <= 16
+      && data.status in ['scheduled', 'completed', 'cancelled']
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidReminder(data, userId) {
+      return data.keys().hasAll([
+        'ownerId', 'eventId', 'title', 'notes', 'triggerIso',
+        'priority', 'status', 'snoozedUntilIso', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'eventId', 'title', 'notes', 'triggerIso',
+        'priority', 'status', 'snoozedUntilIso', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.ownerId == userId
+      && data.ownerId == request.auth.uid
+      && data.eventId is string && data.eventId.size() <= 128
+      && (data.eventId.size() == 0 || isValidId(data.eventId))
+      && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+      && data.notes is string && data.notes.size() <= 500
+      && data.triggerIso is string && data.triggerIso.size() >= 10 && data.triggerIso.size() <= 40
+      && data.priority is string && data.priority.size() <= 16
+      && data.priority in ['low', 'medium', 'high']
+      && data.status is string && data.status.size() <= 16
+      && data.status in ['pending', 'snoozed', 'done', 'dismissed']
+      && data.snoozedUntilIso is string && data.snoozedUntilIso.size() <= 40
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Users collection (PII strictly isolated to owner)
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'email', 'timezone', 'defaultReminderMinutes', 'updatedAt'
+        ]);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Categories subcollection
+      match /categories/{categoryId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(categoryId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(categoryId)
+          && isValidCategory(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(categoryId)
+          && isValidCategory(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'color', 'updatedAt'])
+          && parentUserExists(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(categoryId);
+      }
+
+      // Events subcollection
+      match /events/{eventId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(eventId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(eventId)
+          && isValidEvent(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(eventId)
+          && isValidEvent(incoming(), userId)
+          && existing().status != 'cancelled'
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'location', 'categoryId',
+              'startIso', 'endIso', 'allDay', 'priority',
+              'recurrenceFreq', 'recurrenceInterval', 'recurrenceUntil',
+              'reminderMinutes', 'status', 'updatedAt'
+            ])
+            ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+          && parentUserExists(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(eventId);
+      }
+
+      // Reminders subcollection
+      match /reminders/{reminderId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(reminderId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(reminderId)
+          && isValidReminder(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(reminderId)
+          && isValidReminder(incoming(), userId)
+          && existing().status != 'dismissed'
+          && existing().status != 'done'
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (incoming().status == 'snoozed' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'snoozedUntilIso', 'triggerIso', 'updatedAt']))
+            ||
+            ((incoming().status == 'done' || incoming().status == 'dismissed') && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+            ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'notes', 'triggerIso', 'priority', 'updatedAt'])
+          )
+          && parentUserExists(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(reminderId);
+      }
+    }
+  }
+}

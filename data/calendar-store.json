@@ -1,0 +1,249 @@
+{
+  "categories": [
+    {
+      "id": "cat-study",
+      "ownerId": "local-workspace",
+      "name": "Учёба и курсовая",
+      "color": "cobalt",
+      "createdAt": "2026-12-22T16:50:54.402Z",
+      "updatedAt": "2026-12-22T16:50:54.402Z"
+    },
+    {
+      "id": "cat-work",
+      "ownerId": "local-workspace",
+      "name": "Разработка",
+      "color": "emerald",
+      "createdAt": "2026-12-22T16:50:54.402Z",
+      "updatedAt": "2026-12-22T16:50:54.402Z"
+    },
+    {
+      "id": "cat-deadlines",
+      "ownerId": "local-workspace",
+      "name": "Дедлайны",
+      "color": "crimson",
+      "createdAt": "2026-12-22T16:50:54.402Z",
+      "updatedAt": "2026-12-22T16:50:54.402Z"
+    },
+    {
+      "id": "cat-personal",
+      "ownerId": "local-workspace",
+      "name": "Личное",
+      "color": "violet",
+      "createdAt": "2026-12-22T16:50:54.402Z",
+      "updatedAt": "2026-12-22T16:50:54.402Z"
+    },
+    {
+      "id": "cat-meetings",
+      "ownerId": "local-workspace",
+      "name": "Встречи",
+      "color": "amber",
+      "createdAt": "2026-12-22T16:50:54.402Z",
+      "updatedAt": "2026-12-22T16:50:54.402Z"
+    }
+  ],
+  "events": [
+    {
+      "id": "evt-seed-1",
+      "ownerId": "local-workspace",
+      "title": "Консультация с научным руководителем",
+      "description": "Согласование схемы БД, REST API и тестового покрытия для пояснительной записки.",
+      "location": "Главный корпус, ауд. 314",
+      "categoryId": "cat-study",
+      "startIso": "2026-12-22T10:00:00.000Z",
+      "endIso": "2026-12-22T11:30:00.000Z",
+      "allDay": false,
+      "priority": "high",
+      "recurrenceFreq": "weekly",
+      "recurrenceInterval": 1,
+      "recurrenceUntil": "",
+      "reminderMinutes": [
+        15,
+        60
+      ],
+      "status": "scheduled",
+      "createdAt": "2026-12-22T16:50:54.402Z",
+      "updatedAt": "2026-12-22T16:50:54.402Z"
+    },
+    {
+      "id": "evt-seed-2",
+      "ownerId": "local-workspace",
+      "title": "Код-ревью бэкенда и движка повторений",
+      "description": "Проверка алгоритма разворачивания RRULE и экспорта iCalendar (.ics).",
+      "location": "Онлайн · Переговорная 2",
+      "categoryId": "cat-work",
+      "startIso": "2026-12-22T14:00:00.000Z",
+      "endIso": "2026-12-22T15:30:00.000Z",
+      "allDay": false,
+      "priority": "medium",
+      "recurrenceFreq": "none",
+      "recurrenceInterval": 1,
+      "recurrenceUntil": "",
+      "reminderMinutes": [
+        15
+      ],
+      "status": "scheduled",
+      "createdAt": "2026-12-22T16:50:54.402Z",
+      "updatedAt": "2026-12-22T16:50:54.402Z"
+    },
+    {
+      "id": "evt-seed-3",
+      "ownerId": "local-workspace",
+      "title": "Тренировка в зале",
+      "description": "Силовая программа и кардио 20 минут.",
+      "location": "Спорткомплекс «Олимп»",
+      "categoryId": "cat-personal",
+      "startIso": "2026-12-22T18:30:00.000Z",
+      "endIso": "2026-12-22T19:45:00.000Z",
+      "allDay": false,
+      "priority": "low",
+      "recurrenceFreq": "weekly",
+      "recurrenceInterval": 1,
+      "recurrenceUntil": "",
+      "reminderMinutes": [
+        30
+      ],
+      "status": "scheduled",
+      "createdAt": "2026-12-22T16:50:54.402Z",
+      "updatedAt": "2026-12-22T16:50:54.402Z"
+    },
+    {
+      "id": "evt-seed-4",
+      "ownerId": "local-workspace",
+      "title": "Сдача пояснительной записки на антиплагиат",
+      "description": "Загрузить PDF и исходный код проекта на кафедральный портал.",
+      "location": "Портал кафедры",
+      "categoryId": "cat-deadlines",
+      "startIso": "2026-12-24T12:00:00.000Z",
+      "endIso": "2026-12-24T13:00:00.000Z",
+      "allDay": false,
+      "priority": "high",
+      "recurrenceFreq": "none",
+      "recurrenceInterval": 1,
+      "recurrenceUntil": "",
+      "reminderMinutes": [
+        60,
+        1440
+      ],
+      "status": "scheduled",
+      "createdAt": "2026-12-22T16:50:54.402Z",
+      "updatedAt": "2026-12-22T16:50:54.402Z"
+    },
+    {
+      "id": "evt-seed-5",
+      "ownerId": "local-workspace",
+      "title": "Еженедельный синк команды проекта",
+      "description": "Обсуждение прогресса спринта и планов на релиз.",
+      "location": "Конференц-зал А",
+      "categoryId": "cat-meetings",
+      "startIso": "2026-12-23T11:00:00.000Z",
+      "endIso": "2026-12-23T12:00:00.000Z",
+      "allDay": false,
+      "priority": "medium",
+      "recurrenceFreq": "weekly",
+      "recurrenceInterval": 1,
+      "recurrenceUntil": "",
+      "reminderMinutes": [
+        15
+      ],
+      "status": "scheduled",
+      "createdAt": "2026-12-22T16:50:54.402Z",
+      "updatedAt": "2026-12-22T16:50:54.402Z"
+    },
+    {
+      "id": "evt-seed-6",
+      "ownerId": "local-workspace",
+      "title": "Подготовка презентации к защите",
+      "description": "Оформить слайды с архитектурой, ER-диаграммой и демонстрацией интерфейса.",
+      "location": "Библиотека, читальный зал",
+      "categoryId": "cat-study",
+      "startIso": "2026-12-25T15:00:00.000Z",
+      "endIso": "2026-12-25T17:00:00.000Z",
+      "allDay": false,
+      "priority": "high",
+      "recurrenceFreq": "none",
+      "recurrenceInterval": 1,
+      "recurrenceUntil": "",
+      "reminderMinutes": [
+        30
+      ],
+      "status": "scheduled",
+      "createdAt": "2026-12-22T16:50:54.402Z",
+      "updatedAt": "2026-12-22T16:50:54.402Z"
+    },
+    {
+      "id": "evt-seed-7",
+      "ownerId": "local-workspace",
+      "title": "Лабораторная работа по базам данных",
+      "description": "Индексы, транзакции и правила безопасности.",
+      "location": "Ауд. 205",
+      "categoryId": "cat-study",
+      "startIso": "2026-12-21T10:30:00.000Z",
+      "endIso": "2026-12-21T12:00:00.000Z",
+      "allDay": false,
+      "priority": "medium",
+      "recurrenceFreq": "none",
+      "recurrenceInterval": 1,
+      "recurrenceUntil": "",
+      "reminderMinutes": [
+        15
+      ],
+      "status": "completed",
+      "createdAt": "2026-12-22T16:50:54.402Z",
+      "updatedAt": "2026-12-22T16:50:54.402Z"
+    }
+  ],
+  "reminders": [
+    {
+      "id": "rem-seed-1",
+      "ownerId": "local-workspace",
+      "eventId": "evt-seed-1",
+      "title": "Подготовить распечатку архитектуры к консультации",
+      "notes": "Взять ноутбук и диаграмму сущностей Firestore",
+      "triggerIso": "2026-12-22T17:15:54.403Z",
+      "priority": "high",
+      "status": "pending",
+      "snoozedUntilIso": "",
+      "createdAt": "2026-12-22T16:50:54.402Z",
+      "updatedAt": "2026-12-22T16:50:54.402Z"
+    },
+    {
+      "id": "rem-seed-2",
+      "ownerId": "local-workspace",
+      "eventId": "",
+      "title": "Проверить резервную копию репозитория",
+      "notes": "Убедиться, что все unit-тесты проходят перед отправкой",
+      "triggerIso": "2026-12-22T16:10:54.403Z",
+      "priority": "medium",
+      "status": "pending",
+      "snoozedUntilIso": "",
+      "createdAt": "2026-12-22T16:50:54.402Z",
+      "updatedAt": "2026-12-22T16:50:54.402Z"
+    },
+    {
+      "id": "rem-seed-3",
+      "ownerId": "local-workspace",
+      "eventId": "evt-seed-4",
+      "title": "Проверить форматирование ГОСТ для записки",
+      "notes": "Шрифты, список литературы и нумерация рисунков",
+      "triggerIso": "2026-12-23T09:00:00.000Z",
+      "priority": "high",
+      "status": "pending",
+      "snoozedUntilIso": "",
+      "createdAt": "2026-12-22T16:50:54.402Z",
+      "updatedAt": "2026-12-22T16:50:54.402Z"
+    },
+    {
+      "id": "rem-seed-4",
+      "ownerId": "local-workspace",
+      "eventId": "evt-seed-7",
+      "title": "Загрузить отчёт по лабораторной №4",
+      "notes": "Отправлено преподавателю",
+      "triggerIso": "2026-12-21T09:00:00.000Z",
+      "priority": "low",
+      "status": "done",
+      "snoozedUntilIso": "",
+      "createdAt": "2026-12-22T16:50:54.402Z",
+      "updatedAt": "2026-12-22T16:50:54.402Z"
+    }
+  ]
+}
